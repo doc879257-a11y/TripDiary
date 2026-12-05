@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/layoutPackingItemRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:layout_marginBottom="6dp"
+    android:background="@drawable/bg_input_field"
+    android:clickable="true"
+    android:focusable="true"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingHorizontal="12dp"
+    android:paddingVertical="10dp">
+
+    <ImageView
+        android:id="@+id/ivCheckedIcon"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:contentDescription="Đã chuẩn bị"
+        android:src="@drawable/ic_check_circle"
+        android:visibility="gone" />
+
+    <TextView
+        android:id="@+id/tvUncheckedDot"
+        android:layout_width="20dp"
+        android:layout_height="20dp"
+        android:gravity="center"
+        android:text="○"
+        android:textColor="@color/muted_gray"
+        android:textSize="15sp" />
+
+    <TextView
+        android:id="@+id/tvPackingTitle"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:layout_weight="1"
+        android:textColor="@color/ink_dark"
+        android:textSize="14sp" />
+
+</LinearLayout>

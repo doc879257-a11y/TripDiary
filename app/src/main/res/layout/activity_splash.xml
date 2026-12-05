@@ -1,0 +1,165 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_splash_gradient">
+
+    <!-- Scenic travel background photo in the lower half (matches HTML prototype .splash .sp) -->
+    <ImageView
+        android:id="@+id/ivSplashBg"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop"
+        android:src="@drawable/img_splash"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_percent="0.52"
+        app:layout_constraintStart_toStartOf="parent" />
+
+    <!-- Top gradient fade blending the sky gradient smoothly into the scenic photo -->
+    <View
+        android:id="@+id/viewSplashPhotoFade"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        android:background="@drawable/bg_splash_photo_fade"
+        app:layout_constraintBottom_toBottomOf="@+id/ivSplashBg"
+        app:layout_constraintEnd_toEndOf="@+id/ivSplashBg"
+        app:layout_constraintStart_toStartOf="@+id/ivSplashBg"
+        app:layout_constraintTop_toTopOf="@+id/ivSplashBg" />
+
+    <!-- Decorative subtle badge top -->
+    <TextView
+        android:id="@+id/tvTopTag"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="48dp"
+        android:background="@drawable/bg_chip_inactive"
+        android:paddingHorizontal="16dp"
+        android:paddingVertical="6dp"
+        android:text="TRAVEL PLANNER &amp; JOURNAL"
+        android:textColor="@color/sea_dark"
+        android:textSize="12sp"
+        android:textStyle="bold"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent" />
+
+    <!-- Center Content -->
+    <LinearLayout
+        android:id="@+id/layoutCenterSplash"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="28dp"
+        android:gravity="center"
+        android:orientation="vertical"
+        app:layout_constraintBottom_toTopOf="@+id/btnExplore"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@+id/tvTopTag"
+        app:layout_constraintVertical_bias="0.22">
+
+        <!-- White circle container (96dp) holding location pin icon -->
+        <FrameLayout
+            android:layout_width="96dp"
+            android:layout_height="96dp"
+            android:background="@drawable/bg_circle_white"
+            android:elevation="8dp">
+
+            <ImageView
+                android:layout_width="52dp"
+                android:layout_height="52dp"
+                android:layout_gravity="center"
+                android:contentDescription="MyTrip Pin Logo"
+                android:src="@drawable/ic_pin"
+                app:tint="@color/sea_primary" />
+        </FrameLayout>
+
+        <TextView
+            android:id="@+id/tvSplashTitle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:letterSpacing="0.02"
+            android:text="MyTrip"
+            android:textColor="@color/white"
+            android:textSize="40sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/tvSplashDesc"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:gravity="center"
+            android:lineSpacingExtra="4dp"
+            android:paddingHorizontal="20dp"
+            android:text="Lưu giữ từng khoảnh khắc trên mọi hành trình"
+            android:textColor="@color/white"
+            android:textSize="16sp" />
+
+        <!-- Mini highlights pills -->
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_inactive"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="Lịch trình"
+                android:textColor="@color/ink_dark"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="8dp"
+                android:background="@drawable/bg_chip_inactive"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="Chi tiêu"
+                android:textColor="@color/ink_dark"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_chip_inactive"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="6dp"
+                android:text="Kỷ niệm"
+                android:textColor="@color/ink_dark"
+                android:textSize="12sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Bottom CTA Button -->
+    <androidx.appcompat.widget.AppCompatButton
+        android:id="@+id/btnExplore"
+        android:layout_width="0dp"
+        android:layout_height="58dp"
+        android:layout_marginHorizontal="28dp"
+        android:layout_marginBottom="40dp"
+        android:background="@drawable/bg_button_coral_gradient"
+        android:elevation="6dp"
+        android:stateListAnimator="@null"
+        android:text="Khám phá ngay ->"
+        android:textAllCaps="false"
+        android:textColor="@color/white"
+        android:textSize="17sp"
+        android:textStyle="bold"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
+</androidx.constraintlayout.widget.ConstraintLayout>
