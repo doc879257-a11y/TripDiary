@@ -1,6 +1,10 @@
 *.iml
 .gradle
 /local.properties
+backend/node_modules/
+backend/.env
+.idea/
+*.docx
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -13,3 +17,7 @@
 .externalNativeBuild
 .cxx
 local.properties
+backend/node_modules/
+backend/.env
+.idea/
+*.docx

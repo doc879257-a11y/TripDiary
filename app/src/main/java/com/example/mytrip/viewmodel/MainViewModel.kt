@@ -7,6 +7,7 @@ import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import com.example.mytrip.model.PlaceEntity
 import com.example.mytrip.model.TripEntity
+import com.example.mytrip.repository.RouteDirectionsResult
 import com.example.mytrip.repository.TripRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -23,10 +24,57 @@ class MainViewModel(private val repository: TripRepository) : ViewModel() {
     val favFilter = MutableLiveData("Tất cả")
     val mapTripFilterId = MutableLiveData<Int?>(null)
     val selectedMapPlaceId = MutableLiveData<String?>(null)
+    val onlineSearchResults = MutableLiveData<List<PlaceEntity>>(emptyList())
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
             repository.ensureSeeded()
+            repository.syncFromRemote()
+        }
+    }
+
+    fun fetchRouteDirections(
+        stops: List<PlaceEntity>,
+        onResult: (RouteDirectionsResult) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val route = repository.fetchRouteDirections(stops)
+            withContext(Dispatchers.Main) {
+                onResult(route)
+            }
+        }
+    }
+
+    fun searchOnlinePlaces(
+        query: String,
+        onDone: (Result<List<PlaceEntity>>) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = repository.searchGooglePlaces(query)
+            withContext(Dispatchers.Main) {
+                result.onSuccess { list ->
+                    onlineSearchResults.value = list
+                }
+                onDone(result)
+            }
+        }
+    }
+
+    fun saveDiscoveredPlace(place: PlaceEntity, onSaved: (() -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveDiscoveredPlace(place)
+            if (onSaved != null) {
+                withContext(Dispatchers.Main) { onSaved() }
+            }
+        }
+    }
+
+    fun syncWithServer(onDone: ((Boolean) -> Unit)? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val ok = repository.syncFromRemote()
+            if (onDone != null) {
+                withContext(Dispatchers.Main) { onDone(ok) }
+            }
         }
     }
 

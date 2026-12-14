@@ -18,7 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
-@Database(entities = [PlaceEntity::class, TripEntity::class], version = 2, exportSchema = false)
+@Database(entities = [PlaceEntity::class, TripEntity::class], version = 4, exportSchema = false)
 @TypeConverters(Converters::class)
 abstract class AppDatabase : RoomDatabase() {
 
@@ -111,13 +111,29 @@ abstract class AppDatabase : RoomDatabase() {
 
         suspend fun seedDatabase(database: AppDatabase) {
             val placeDao = database.placeDao()
-            val tripDao = database.tripDao()
             if (placeDao.countPlaces() == 0) {
                 placeDao.insertAll(seedPlaces())
             }
-            if (tripDao.countTrips() == 0) {
-                tripDao.insertAllTrips(seedTrips())
-            }
+        }
+
+        fun imageResToKey(resId: Int): String = when (resId) {
+            R.drawable.img_banahills -> "img_banahills"
+            R.drawable.img_mykhe -> "img_mykhe"
+            R.drawable.img_sontra -> "img_sontra"
+            R.drawable.img_hoian -> "img_hoian"
+            R.drawable.img_halong -> "img_halong"
+            R.drawable.img_phuquoc -> "img_phuquoc"
+            else -> "img_danang"
+        }
+
+        fun keyToImageRes(key: String?): Int = when (key) {
+            "img_banahills" -> R.drawable.img_banahills
+            "img_mykhe" -> R.drawable.img_mykhe
+            "img_sontra" -> R.drawable.img_sontra
+            "img_hoian" -> R.drawable.img_hoian
+            "img_halong" -> R.drawable.img_halong
+            "img_phuquoc" -> R.drawable.img_phuquoc
+            else -> R.drawable.img_danang
         }
 
         fun seedPlaces(): List<PlaceEntity> = listOf(
@@ -130,6 +146,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.8,
                 xRatio = 0.18f,
                 yRatio = 0.20f,
+                latitude = 15.9977,
+                longitude = 107.9880,
+                address = "Hòa Ninh, Hòa Vang, Đà Nẵng",
                 description = "Cầu Vàng nổi tiếng giữa rừng núi, khí hậu mát mẻ quanh năm.",
                 isFavorite = true
             ),
@@ -142,6 +161,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.9,
                 xRatio = 0.52f,
                 yRatio = 0.40f,
+                latitude = 16.0598,
+                longitude = 108.2478,
+                address = "Phước Mỹ, Sơn Trà, Đà Nẵng",
                 description = "Bãi biển cát trắng dài, nước trong, hợp tắm biển và ngắm bình minh.",
                 isFavorite = true
             ),
@@ -154,6 +176,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.7,
                 xRatio = 0.40f,
                 yRatio = 0.46f,
+                latitude = 16.0611,
+                longitude = 108.2277,
+                address = "Đường Nguyễn Văn Linh, Hải Châu, Đà Nẵng",
                 description = "Cầu phun lửa và nước vào tối cuối tuần.",
                 isFavorite = false
             ),
@@ -166,6 +191,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.8,
                 xRatio = 0.70f,
                 yRatio = 0.24f,
+                latitude = 16.1200,
+                longitude = 108.2780,
+                address = "Thọ Quang, Sơn Trà, Đà Nẵng",
                 description = "Rừng nguyên sinh, đường ven biển và vách đá nhìn ra khơi.",
                 isFavorite = false
             ),
@@ -178,6 +206,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.7,
                 xRatio = 0.66f,
                 yRatio = 0.13f,
+                latitude = 16.1003,
+                longitude = 108.2779,
+                address = "Bãi Bụt, Sơn Trà, Đà Nẵng",
                 description = "Tượng Quan Âm cao nhất Việt Nam nhìn ra biển.",
                 isFavorite = false
             ),
@@ -190,6 +221,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.9,
                 xRatio = 0.44f,
                 yRatio = 0.80f,
+                latitude = 15.8801,
+                longitude = 108.3380,
+                address = "Minh An, Hội An, Quảng Nam",
                 description = "Đèn lồng, nhà cổ và những con hẻm nhỏ bên sông Hoài.",
                 isFavorite = true
             ),
@@ -202,6 +236,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.6,
                 xRatio = 0.42f,
                 yRatio = 0.58f,
+                latitude = 16.0678,
+                longitude = 108.2208,
+                address = "Hải Châu, Đà Nẵng",
                 description = "Quán bún chả cá lâu năm, nước dùng ngọt thanh.",
                 isFavorite = false
             ),
@@ -214,6 +251,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.9,
                 xRatio = 0f,
                 yRatio = 0f,
+                latitude = 20.9101,
+                longitude = 107.1839,
+                address = "Thành phố Hạ Long, Quảng Ninh",
                 description = "Hàng nghìn đảo đá vôi giữa làn nước xanh ngọc, đi du thuyền rất đáng.",
                 isFavorite = false
             ),
@@ -226,6 +266,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.8,
                 xRatio = 0f,
                 yRatio = 0f,
+                latitude = 10.0558,
+                longitude = 104.0355,
+                address = "An Thới, Phú Quốc, Kiên Giang",
                 description = "Bãi cát mịn, nước trong như ngọc, hợp nghỉ dưỡng.",
                 isFavorite = false
             ),
@@ -238,6 +281,9 @@ abstract class AppDatabase : RoomDatabase() {
                 rating = 4.5,
                 xRatio = 0f,
                 yRatio = 0f,
+                latitude = 12.2388,
+                longitude = 109.1967,
+                address = "Nha Trang, Khánh Hòa",
                 description = "Khu nghỉ dưỡng bên vịnh, có hồ bơi và bãi biển riêng.",
                 isFavorite = false
             )

@@ -5,6 +5,7 @@ import android.view.ViewGroup
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.mytrip.databinding.ItemTripVerticalBinding
 import com.example.mytrip.model.TripEntity
 import com.example.mytrip.repository.TripRepository
@@ -25,7 +26,15 @@ class TripListAdapter(
             val endVi = TripRepository.formatDateVi(endDate)
 
             with(binding) {
-                ivCover.setImageResource(trip.coverImageResId)
+                if (!trip.coverImageUrl.isNullOrBlank()) {
+                    ivCover.load(trip.coverImageUrl) {
+                        crossfade(true)
+                        placeholder(trip.coverImageResId)
+                        error(trip.coverImageResId)
+                    }
+                } else {
+                    ivCover.setImageResource(trip.coverImageResId)
+                }
                 bindTripStatusBadge(tvStatusBadge, TripRepository.getTripStatus(trip))
                 tvTripName.text = trip.name
                 tvTripSubtitle.text = "${trip.tripKind} · ${trip.companion}"

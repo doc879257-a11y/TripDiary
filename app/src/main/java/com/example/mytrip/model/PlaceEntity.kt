@@ -10,9 +10,14 @@ data class PlaceEntity(
     val city: String,
     val category: String, // "Thăm quan", "Biển", "Ăn uống", "Lưu trú"
     val imageResId: Int,
+    val imageUrl: String? = null,
     val rating: Double,
     val xRatio: Float = 0f,
     val yRatio: Float = 0f,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val address: String? = null,
     val description: String,
-    val isFavorite: Boolean = false
+    val isFavorite: Boolean = false,
+    val isFromGoogle: Boolean = false
 )

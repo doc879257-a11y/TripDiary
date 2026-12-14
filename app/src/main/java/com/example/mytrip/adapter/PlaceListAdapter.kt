@@ -8,6 +8,7 @@ import androidx.core.widget.ImageViewCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.mytrip.R
 import com.example.mytrip.databinding.ItemPlaceGridBinding
 import com.example.mytrip.model.PlaceEntity
@@ -29,10 +30,22 @@ class PlaceListAdapter(
             )
 
             with(binding) {
-                ivPlaceImage.setImageResource(place.imageResId)
+                if (!place.imageUrl.isNullOrBlank()) {
+                    ivPlaceImage.load(place.imageUrl) {
+                        crossfade(true)
+                        placeholder(place.imageResId)
+                        error(place.imageResId)
+                    }
+                } else {
+                    ivPlaceImage.setImageResource(place.imageResId)
+                }
                 tvRating.text = "★ ${place.rating}"
                 tvPlaceName.text = place.name
-                tvPlaceMeta.text = "${place.city} · ${place.category}"
+                tvPlaceMeta.text = if (place.isFromGoogle && !place.address.isNullOrBlank()) {
+                    place.address
+                } else {
+                    "${place.city} · ${place.category}"
+                }
                 ivHeart.setImageResource(
                     if (place.isFavorite) R.drawable.ic_heart_filled else R.drawable.ic_heart
                 )

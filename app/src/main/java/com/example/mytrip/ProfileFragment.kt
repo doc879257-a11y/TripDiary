@@ -5,15 +5,17 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import androidx.lifecycle.lifecycleScope
 import com.example.mytrip.databinding.FragmentProfileBinding
 import com.example.mytrip.repository.TripRepository
 import com.example.mytrip.viewmodel.MainViewModel
 import com.example.mytrip.viewmodel.MainViewModelFactory
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class ProfileFragment : Fragment() {
@@ -76,6 +78,13 @@ class ProfileFragment : Fragment() {
             binding.tvStatTripsCount.text = trips.size.toString()
             val totalSpent = trips.sumOf { TripRepository.getTotalSpent(it) }
             binding.tvStatTotalSpent.text = formatCompactMoney(totalSpent)
+
+            val totalMemories = trips.sumOf { it.customMemoryUris.size + it.memories.size }
+            binding.tvMemoriesCountSubtitle.text = if (totalMemories > 0) {
+                "$totalMemories ảnh đã lưu theo các chuyến đi"
+            } else {
+                "Xem lại ảnh kỷ niệm theo từng chuyến đi"
+            }
         }
 
         viewModel.favoritePlaces.observe(viewLifecycleOwner) { favorites ->
@@ -84,32 +93,22 @@ class ProfileFragment : Fragment() {
     }
 
     private fun setupActions() {
-        binding.btnResetData.setOnClickListener {
-            AlertDialog.Builder(requireContext())
-                .setTitle("Đặt lại dữ liệu mẫu")
-                .setMessage("Mọi thay đổi sẽ được khôi phục về dữ liệu mẫu ban đầu. Bạn có chắc chắn?")
-                .setPositiveButton("Đặt lại") { _, _ ->
-                    viewModel.resetData {
-                        val ctx = context ?: return@resetData
-                        Toast.makeText(
-                            ctx,
-                            "Đã đặt lại dữ liệu mẫu",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        (activity as? MainActivity)?.selectTab(R.id.nav_home)
-                    }
-                }
-                .setNegativeButton("Hủy", null)
-                .show()
+        binding.btnViewMemories.setOnClickListener {
+            startActivity(Intent(requireContext(), MemoriesGalleryActivity::class.java))
         }
 
         binding.btnLogout.setOnClickListener {
-            repository.logout()
-            val intent = Intent(requireContext(), AuthActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            viewLifecycleOwner.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    repository.clearLocalUserData()
+                    repository.logout()
+                }
+                val intent = Intent(requireContext(), AuthActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                }
+                startActivity(intent)
+                activity?.finish()
             }
-            startActivity(intent)
-            activity?.finish()
         }
     }
 

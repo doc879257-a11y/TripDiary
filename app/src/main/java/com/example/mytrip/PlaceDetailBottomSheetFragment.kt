@@ -8,6 +8,7 @@ import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.activityViewModels
+import coil.load
 import com.example.mytrip.databinding.BottomSheetPlaceDetailBinding
 import com.example.mytrip.model.PlaceEntity
 import com.example.mytrip.repository.TripRepository
@@ -84,7 +85,15 @@ class PlaceDetailBottomSheetFragment : BottomSheetDialogFragment() {
 
     private fun bindPlace(place: PlaceEntity) {
         with(binding) {
-            ivPlaceImage.setImageResource(place.imageResId)
+            if (!place.imageUrl.isNullOrBlank()) {
+                ivPlaceImage.load(place.imageUrl) {
+                    crossfade(true)
+                    placeholder(place.imageResId)
+                    error(place.imageResId)
+                }
+            } else {
+                ivPlaceImage.setImageResource(place.imageResId)
+            }
             tvPlaceRating.text = "★ ${place.rating}"
             tvPlaceName.text = place.name
             tvPlaceMeta.text = "${place.city} · ${place.category}"
@@ -108,36 +117,50 @@ class PlaceDetailBottomSheetFragment : BottomSheetDialogFragment() {
     }
 
     private fun showTripPickerDialog(place: PlaceEntity) {
-        val trips = viewModel.allTrips.value.orEmpty()
-        if (trips.isEmpty()) {
+        val editableTrips = viewModel.allTrips.value.orEmpty()
+            .filter { TripRepository.getTripStatus(it) != "Đã đi" }
+        if (editableTrips.isEmpty()) {
             Toast.makeText(
                 requireContext(),
-                "Chưa có chuyến đi nào. Hãy tạo chuyến đi mới!",
+                "Chỉ có thể thêm vào chuyến đi sắp tới hoặc đang đi!",
                 Toast.LENGTH_SHORT
             ).show()
             return
         }
 
-        val tripLabels = trips.map { "${it.name} (${it.days} ngày)" }.toTypedArray()
+        val today = TripRepository.todayString()
+        val tripLabels = editableTrips.map { "${it.name} (${it.days} ngày)" }.toTypedArray()
         AlertDialog.Builder(requireContext())
             .setTitle("Chọn chuyến đi")
             .setItems(tripLabels) { _, tripIndex ->
-                val selectedTrip = trips[tripIndex]
-                val dayLabels = (1..selectedTrip.days).map { day ->
-                    val dateStr = TripRepository.formatDateVi(
-                        TripRepository.addDays(selectedTrip.startDate, day - 1)
-                    )
-                    "Ngày $day ($dateStr)"
-                }.toTypedArray()
+                val selectedTrip = editableTrips[tripIndex]
+                val validDays = (0 until selectedTrip.days).mapNotNull { dayIndex ->
+                    val dateIso = TripRepository.addDays(selectedTrip.startDate, dayIndex)
+                    if (dateIso >= today) {
+                        dayIndex to "Ngày ${dayIndex + 1} (${TripRepository.formatDateVi(dateIso)})"
+                    } else {
+                        null
+                    }
+                }
+                if (validDays.isEmpty()) {
+                    Toast.makeText(
+                        requireContext(),
+                        "Các ngày của chuyến đi này đều đã qua",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    return@setItems
+                }
+                val dayLabels = validDays.map { it.second }.toTypedArray()
 
                 AlertDialog.Builder(requireContext())
                     .setTitle("Chọn ngày (${selectedTrip.name})")
-                    .setItems(dayLabels) { _, dayIndex ->
+                    .setItems(dayLabels) { _, pickedIdx ->
+                        val actualDayIndex = validDays[pickedIdx].first
                         parentFragmentManager.setFragmentResult(
                             REQUEST_ADD_STOP,
                             Bundle().apply {
                                 putInt(KEY_TRIP_ID, selectedTrip.id)
-                                putInt(KEY_DAY_INDEX, dayIndex)
+                                putInt(KEY_DAY_INDEX, actualDayIndex)
                                 putString(KEY_PLACE_ID, place.id)
                                 putString(KEY_PLACE_NAME, place.name)
                                 putString(KEY_TRIP_NAME, selectedTrip.name)

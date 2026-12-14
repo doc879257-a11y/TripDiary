@@ -6,8 +6,12 @@ import android.util.Patterns
 import android.view.View
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
 import com.example.mytrip.databinding.ActivityAuthBinding
 import com.example.mytrip.repository.TripRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 class AuthActivity : AppCompatActivity() {
@@ -21,12 +25,6 @@ class AuthActivity : AppCompatActivity() {
         binding = ActivityAuthBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        if (binding.etEmail.text.isNullOrBlank()) {
-            binding.etEmail.setText("demo@mytrip.vn")
-        }
-        if (binding.etPassword.text.isNullOrBlank()) {
-            binding.etPassword.setText("123456")
-        }
         updateAuthModeUi()
 
         binding.tvToggleAuth.setOnClickListener {
@@ -116,8 +114,28 @@ class AuthActivity : AppCompatActivity() {
             }
         }
 
-        TripRepository.getInstance(this).saveUser(displayName, email)
-        startActivity(Intent(this, MainActivity::class.java))
-        finish()
+        binding.btnSubmitAuth.isEnabled = false
+        binding.btnSubmitAuth.text = if (isRegisterMode) "Đang đăng ký..." else "Đang xác thực..."
+        lifecycleScope.launch {
+            val (success, message) = withContext(Dispatchers.IO) {
+                TripRepository.getInstance(this@AuthActivity).authenticate(
+                    email = email,
+                    password = password,
+                    fullName = if (isRegisterMode) displayName else null,
+                    isRegisterMode = isRegisterMode
+                )
+            }
+            binding.btnSubmitAuth.isEnabled = true
+            updateAuthModeUi()
+
+            if (success) {
+                Toast.makeText(this@AuthActivity, message, Toast.LENGTH_SHORT).show()
+                startActivity(Intent(this@AuthActivity, MainActivity::class.java))
+                finish()
+            } else {
+                binding.etPassword.error = message
+                Toast.makeText(this@AuthActivity, message, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 }

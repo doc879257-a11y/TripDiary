@@ -1,29 +1,36 @@
 package com.example.mytrip
 
-import android.content.res.ColorStateList
+import android.annotation.SuppressLint
+import android.graphics.DashPathEffect
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.os.Bundle
-import android.text.TextUtils
 import android.util.TypedValue
-import android.view.Gravity
 import android.view.LayoutInflater
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
-import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
-import androidx.core.widget.ImageViewCompat
+import androidx.core.graphics.drawable.DrawableCompat
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
+import coil.load
 import com.example.mytrip.databinding.FragmentMapBinding
 import com.example.mytrip.model.PlaceEntity
 import com.example.mytrip.model.TripEntity
 import com.example.mytrip.repository.TripRepository
 import com.example.mytrip.viewmodel.MainViewModel
 import com.example.mytrip.viewmodel.MainViewModelFactory
+import org.osmdroid.config.Configuration
+import org.osmdroid.tileprovider.tilesource.XYTileSource
+import org.osmdroid.util.BoundingBox
+import org.osmdroid.util.GeoPoint
+import org.osmdroid.views.overlay.Marker
+import org.osmdroid.views.overlay.Polyline
+import java.util.Locale
 
 class MapFragment : Fragment() {
 
@@ -34,13 +41,14 @@ class MapFragment : Fragment() {
         MainViewModelFactory(TripRepository.getInstance(requireContext()))
     }
 
-    private val pinEntries = mutableListOf<PinEntry>()
+    private val markersByPlaceId = mutableMapOf<String, Marker>()
+    private var currentRoutePolyline: Polyline? = null
+    private var lastRouteKey: String? = null
 
-    private data class PinEntry(
+    private data class StopMarkerItem(
         val place: PlaceEntity,
-        val container: LinearLayout,
-        val label: TextView,
-        val icon: ImageView
+        val orderNumber: Int,
+        val dayNumber: Int?
     )
 
     override fun onCreateView(
@@ -48,6 +56,12 @@ class MapFragment : Fragment() {
         container: ViewGroup?,
         savedInstanceState: Bundle?
     ): View {
+        // Dùng User-Agent riêng (không dùng com.example.*) để không bao giờ bị chặn 403
+        Configuration.getInstance().apply {
+            userAgentValue = "MyTripTravelPlanner/1.0 (Android)"
+            osmdroidBasePath = requireContext().cacheDir
+            osmdroidTileCache = java.io.File(requireContext().cacheDir, "osmdroid_tiles")
+        }
         _binding = FragmentMapBinding.inflate(inflater, container, false)
         return binding.root
     }
@@ -55,8 +69,55 @@ class MapFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
 
+        setupOsmMapView()
         setupFragmentResultListener()
         observeViewModel()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        _binding?.osmMapView?.onResume()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        _binding?.osmMapView?.onPause()
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupOsmMapView() {
+        val cartoVoyagerSource = XYTileSource(
+            "CartoVoyager",
+            0,
+            19,
+            256,
+            ".png",
+            arrayOf(
+                "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
+                "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+            ),
+            "© OpenStreetMap contributors © CARTO"
+        )
+
+        binding.osmMapView.apply {
+            setTileSource(cartoVoyagerSource)
+            setMultiTouchControls(true)
+            controller.setZoom(11.5)
+            controller.setCenter(GeoPoint(16.0544, 108.2022))
+
+            // Ngăn ScrollView cha cướp thao tác kéo/zoom bản đồ trên điện thoại thật
+            setOnTouchListener { v, event ->
+                when (event.action) {
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE ->
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                }
+                false
+            }
+        }
     }
 
     private fun setupFragmentResultListener() {
@@ -93,6 +154,7 @@ class MapFragment : Fragment() {
         viewModel.mapTripFilterId.observe(viewLifecycleOwner) { selectedTripId ->
             val trips = viewModel.allTrips.value.orEmpty()
             buildFilterChips(trips, selectedTripId)
+            lastRouteKey = null
             renderMapData()
         }
 
@@ -101,12 +163,14 @@ class MapFragment : Fragment() {
         }
 
         viewModel.selectedMapPlaceId.observe(viewLifecycleOwner) { selectedId ->
-            updatePinSelectionVisuals(selectedId)
-            val placesToShow = computePlacesToShow()
-            if (placesToShow.isNotEmpty()) {
+            highlightSelectedMarker(selectedId)
+            val stopItems = computeOrderedStops()
+            if (stopItems.isNotEmpty()) {
                 val selectedTrip = resolveSelectedTrip()
-                val currentPlace = placesToShow.find { it.id == selectedId } ?: placesToShow.first()
+                val currentPlace = stopItems.find { it.place.id == selectedId }?.place
+                    ?: stopItems.first().place
                 updateSelectedCard(currentPlace, selectedTrip?.name)
+                updateCoordsBadge(currentPlace)
             }
         }
     }
@@ -116,16 +180,36 @@ class MapFragment : Fragment() {
         return viewModel.allTrips.value?.find { it.id == selectedTripId }
     }
 
-    private fun computePlacesToShow(): List<PlaceEntity> {
+    private fun computeOrderedStops(): List<StopMarkerItem> {
         val allPlaces = viewModel.allPlaces.value ?: return emptyList()
-        val allMapPlaces = allPlaces.filter { it.xRatio > 0f && it.yRatio > 0f }
+        val placesById = allPlaces.associateBy { it.id }
         val selectedTrip = resolveSelectedTrip()
-        return if (selectedTrip == null) {
-            allMapPlaces
-        } else {
-            val stopIds = selectedTrip.plan.flatten().toSet()
-            allMapPlaces.filter { it.id in stopIds }
+
+        if (selectedTrip == null) {
+            return allPlaces
+                .filter { it.latitude != null && it.longitude != null }
+                .mapIndexed { idx, place ->
+                    StopMarkerItem(place = place, orderNumber = idx + 1, dayNumber = null)
+                }
         }
+
+        val ordered = mutableListOf<StopMarkerItem>()
+        var orderCounter = 1
+        selectedTrip.plan.forEachIndexed { dayIndex, placeIds ->
+            placeIds.forEach { placeId ->
+                val place = placesById[placeId]
+                if (place != null && place.latitude != null && place.longitude != null) {
+                    ordered.add(
+                        StopMarkerItem(
+                            place = place,
+                            orderNumber = orderCounter++,
+                            dayNumber = dayIndex + 1
+                        )
+                    )
+                }
+            }
+        }
+        return ordered
     }
 
     private fun buildFilterChips(trips: List<TripEntity>, selectedTripId: Int?) {
@@ -175,163 +259,182 @@ class MapFragment : Fragment() {
     }
 
     private fun renderMapData() {
-        if (viewModel.allPlaces.value == null) return
+        if (_binding == null || viewModel.allPlaces.value == null) return
 
         val selectedTrip = resolveSelectedTrip()
-        val placesToShow = computePlacesToShow()
+        val stopItems = computeOrderedStops()
 
         binding.tvMapSubtitle.text = if (selectedTrip == null) {
-            "Tất cả địa điểm có tọa độ trên bản đồ"
+            "OpenStreetMap • Tất cả địa điểm có tọa độ GPS"
         } else {
-            "Lịch trình: ${selectedTrip.name}"
+            "Lộ trình chuyến đi: ${selectedTrip.name}"
         }
-        binding.tvMapLegend.text = "${placesToShow.size} điểm trên bản đồ"
 
-        if (placesToShow.isEmpty()) {
-            if (viewModel.selectedMapPlaceId.value != null) {
-                viewModel.selectedMapPlaceId.value = null
-            }
-            binding.pinOverlayContainer.removeAllViews()
-            pinEntries.clear()
+        val mapView = binding.osmMapView
+        mapView.overlays.clear()
+        markersByPlaceId.clear()
+        currentRoutePolyline = null
+
+        if (stopItems.isEmpty()) {
+            mapView.invalidate()
             binding.tvMapEmptyHint.visibility = View.VISIBLE
+            binding.tvMapLegend.text = "0 điểm trên bản đồ"
             updateSelectedCard(null, selectedTrip?.name)
             return
         }
 
         binding.tvMapEmptyHint.visibility = View.GONE
         val currentSelectedId = viewModel.selectedMapPlaceId.value
-        if (currentSelectedId == null || placesToShow.none { it.id == currentSelectedId }) {
-            viewModel.selectedMapPlaceId.value = placesToShow.first().id
+        val activePlace = stopItems.find { it.place.id == currentSelectedId }?.place
+            ?: stopItems.first().place
+        if (currentSelectedId != activePlace.id) {
+            viewModel.selectedMapPlaceId.value = activePlace.id
+        }
+        updateSelectedCard(activePlace, selectedTrip?.name)
+        updateCoordsBadge(activePlace)
+
+        val geoPoints = mutableListOf<GeoPoint>()
+        stopItems.forEach { item ->
+            val point = GeoPoint(item.place.latitude!!, item.place.longitude!!)
+            geoPoints.add(point)
+
+            val isSelected = item.place.id == activePlace.id
+            val marker = Marker(mapView).apply {
+                position = point
+                setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM)
+                title = if (item.dayNumber != null) {
+                    "${item.orderNumber}. ${item.place.name}"
+                } else {
+                    item.place.name
+                }
+                snippet = if (item.dayNumber != null) {
+                    "Ngày ${item.dayNumber} • ${item.place.city} • ★ ${item.place.rating}"
+                } else {
+                    "${item.place.city} • ${item.place.category} • ★ ${item.place.rating}"
+                }
+                icon = createTintedPinDrawable(isSelected)
+                setOnMarkerClickListener { clickedMarker, _ ->
+                    viewModel.selectedMapPlaceId.value = item.place.id
+                    clickedMarker.showInfoWindow()
+                    true
+                }
+            }
+            mapView.overlays.add(marker)
+            markersByPlaceId[item.place.id] = marker
         }
 
-        val overlay = binding.pinOverlayContainer
-        if (overlay.width == 0 || overlay.height == 0) {
-            overlay.post {
-                if (_binding != null) {
-                    drawPins(computePlacesToShow(), resolveSelectedTrip()?.name)
+        fitCameraToPoints(geoPoints)
+        mapView.invalidate()
+
+        // Nếu đang xem 1 chuyến đi có từ 2 điểm dừng trở lên -> gọi OSRM API vẽ đường đi theo đường phố
+        if (selectedTrip != null && stopItems.size >= 2) {
+            val orderedPlaces = stopItems.map { it.place }
+            val routeKey = "${selectedTrip.id}:${orderedPlaces.joinToString(",") { it.id }}"
+            binding.tvMapLegend.text = "${stopItems.size} điểm • Đang tính tuyến đường..."
+
+            if (lastRouteKey != routeKey || currentRoutePolyline == null) {
+                lastRouteKey = routeKey
+                viewModel.fetchRouteDirections(orderedPlaces) { routeResult ->
+                    if (_binding == null) return@fetchRouteDirections
+                    val currentMap = binding.osmMapView
+
+                    currentRoutePolyline?.let { currentMap.overlays.remove(it) }
+
+                    val routeColor = ContextCompat.getColor(
+                        requireContext(),
+                        if (routeResult.isFromRoutingApi) R.color.sea_primary else R.color.coral_orange
+                    )
+
+                    val polyline = Polyline(currentMap).apply {
+                        setPoints(routeResult.points)
+                        outlinePaint.color = routeColor
+                        outlinePaint.strokeWidth = 10f
+                        outlinePaint.strokeCap = Paint.Cap.ROUND
+                        outlinePaint.strokeJoin = Paint.Join.ROUND
+                        if (!routeResult.isFromRoutingApi) {
+                            outlinePaint.pathEffect = DashPathEffect(floatArrayOf(24f, 14f), 0f)
+                        }
+                    }
+
+                    // Thêm polyline vào vị trí 0 để nằm dưới các Marker
+                    currentMap.overlays.add(0, polyline)
+                    currentRoutePolyline = polyline
+                    fitCameraToPoints(routeResult.points)
+                    currentMap.invalidate()
+
+                    binding.tvMapLegend.text = if (routeResult.isFromRoutingApi && routeResult.totalDistanceMeters > 0) {
+                        val km = routeResult.totalDistanceMeters / 1000.0
+                        val durationText = formatDuration(routeResult.totalDurationSeconds)
+                        String.format(
+                            Locale.forLanguageTag("vi-VN"),
+                            "%d điểm • %.1f km • %s",
+                            stopItems.size,
+                            km,
+                            durationText
+                        )
+                    } else {
+                        "${stopItems.size} điểm • Tuyến GPS trực tiếp"
+                    }
                 }
             }
         } else {
-            drawPins(placesToShow, selectedTrip?.name)
+            binding.tvMapLegend.text = "${stopItems.size} điểm trên OpenStreetMap"
         }
     }
 
-    private fun drawPins(places: List<PlaceEntity>, emptyTripName: String?) {
-        val overlay = binding.pinOverlayContainer
-        overlay.removeAllViews()
-        pinEntries.clear()
-
-        if (places.isEmpty()) return
-
-        val width = overlay.width
-        val height = overlay.height
-        if (width <= 0 || height <= 0) return
-
-        val iconSize = dpToPx(32)
-        val labelPadH = dpToPx(10)
-        val labelPadV = dpToPx(4)
-
-        places.forEach { place ->
-            val pinLayout = LinearLayout(requireContext()).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                isClickable = true
-                isFocusable = true
-            }
-
-            val label = TextView(requireContext()).apply {
-                text = place.name
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
-                setTypeface(null, Typeface.BOLD)
-                setBackgroundResource(R.drawable.bg_card_rounded)
-                setPadding(labelPadH, labelPadV, labelPadH, labelPadV)
-                elevation = dpToPx(3).toFloat()
-            }
-
-            val icon = ImageView(requireContext()).apply {
-                setImageResource(R.drawable.ic_pin)
-                contentDescription = place.name
-                layoutParams = LinearLayout.LayoutParams(iconSize, iconSize)
-            }
-
-            pinLayout.addView(label)
-            pinLayout.addView(icon)
-
-            pinLayout.measure(
-                View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.AT_MOST)
-            )
-            val pinW = pinLayout.measuredWidth
-            val pinH = pinLayout.measuredHeight
-
-            val maxLeft = (width - pinW).coerceAtLeast(0)
-            val maxTop = (height - pinH).coerceAtLeast(0)
-            val left = (place.xRatio * width - pinW / 2f).toInt().coerceIn(0, maxLeft)
-            val top = (place.yRatio * height - pinH / 2f).toInt().coerceIn(0, maxTop)
-
-            val params = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                leftMargin = left
-                topMargin = top
-            }
-
-            pinLayout.setOnClickListener {
-                if (viewModel.selectedMapPlaceId.value != place.id) {
-                    viewModel.selectedMapPlaceId.value = place.id
+    private fun fitCameraToPoints(points: List<GeoPoint>) {
+        if (points.isEmpty() || _binding == null) return
+        val mapView = binding.osmMapView
+        mapView.post {
+            if (_binding == null) return@post
+            if (points.size == 1) {
+                mapView.controller.setZoom(14.0)
+                mapView.controller.animateTo(points.first())
+            } else {
+                val box = BoundingBox.fromGeoPointsSafe(points)
+                if (box.latitudeSpan > 0.0001 || box.longitudeSpan > 0.0001) {
+                    mapView.zoomToBoundingBox(box, true, dpToPx(48))
                 } else {
-                    updatePinSelectionVisuals(place.id)
-                    updateSelectedCard(place, emptyTripName)
+                    mapView.controller.setZoom(14.0)
+                    mapView.controller.animateTo(points.first())
                 }
             }
-
-            overlay.addView(pinLayout, params)
-            pinEntries.add(PinEntry(place, pinLayout, label, icon))
         }
-
-        val selectedId = viewModel.selectedMapPlaceId.value
-        updatePinSelectionVisuals(selectedId)
-        val currentPlace = places.find { it.id == selectedId } ?: places.firstOrNull()
-        updateSelectedCard(currentPlace, emptyTripName)
     }
 
-    private fun updatePinSelectionVisuals(selectedId: String?) {
-        var selectedContainer: View? = null
-        pinEntries.forEach { entry ->
-            val isSelected = entry.place.id == selectedId
-            val tintColor = ContextCompat.getColor(
+    private fun createTintedPinDrawable(isSelected: Boolean) =
+        ContextCompat.getDrawable(requireContext(), R.drawable.ic_pin)?.mutate()?.also { drawable ->
+            val color = ContextCompat.getColor(
                 requireContext(),
                 if (isSelected) R.color.coral_orange else R.color.sea_primary
             )
-            val labelColor = ContextCompat.getColor(
-                requireContext(),
-                if (isSelected) R.color.coral_orange else R.color.ink_dark
-            )
-            ImageViewCompat.setImageTintList(entry.icon, ColorStateList.valueOf(tintColor))
-            entry.label.setTextColor(labelColor)
-            val scale = if (isSelected) 1.15f else 1.0f
-            entry.container.scaleX = scale
-            entry.container.scaleY = scale
-            entry.container.elevation = if (isSelected) dpToPx(8).toFloat() else dpToPx(2).toFloat()
-            if (isSelected) {
-                selectedContainer = entry.container
-            }
+            DrawableCompat.setTint(drawable, color)
         }
-        selectedContainer?.bringToFront()
+
+    private fun highlightSelectedMarker(selectedId: String?) {
+        markersByPlaceId.forEach { (placeId, marker) ->
+            marker.icon = createTintedPinDrawable(placeId == selectedId)
+        }
+        _binding?.osmMapView?.invalidate()
+    }
+
+    private fun updateCoordsBadge(place: PlaceEntity) {
+        val lat = place.latitude
+        val lng = place.longitude
+        if (lat != null && lng != null) {
+            binding.tvMapCoords.text = String.format(Locale.US, "%.4f° N, %.4f° E", lat, lng)
+        }
     }
 
     private fun updateSelectedCard(place: PlaceEntity?, emptyTripName: String?) {
         if (place == null) {
             binding.ivMapSelectedImage.setImageResource(R.drawable.img_danang)
             binding.tvMapSelectedTitle.text = emptyTripName ?: "Chưa có điểm ghim"
-            binding.tvMapSelectedSubtitle.text = "Chuyến đi này chưa có điểm ghim tọa độ"
+            binding.tvMapSelectedSubtitle.text = "Chuyến đi này chưa có điểm có tọa độ GPS"
             val emptyClick = View.OnClickListener {
                 Toast.makeText(
                     requireContext(),
-                    "Chuyến đi này chưa có điểm ghim trên bản đồ",
+                    "Hãy thêm địa điểm vào lịch trình chuyến đi để xem bản đồ",
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -340,7 +443,15 @@ class MapFragment : Fragment() {
             return
         }
 
-        binding.ivMapSelectedImage.setImageResource(place.imageResId)
+        if (!place.imageUrl.isNullOrBlank()) {
+            binding.ivMapSelectedImage.load(place.imageUrl) {
+                crossfade(true)
+                placeholder(place.imageResId)
+                error(place.imageResId)
+            }
+        } else {
+            binding.ivMapSelectedImage.setImageResource(place.imageResId)
+        }
         binding.tvMapSelectedTitle.text = place.name
         binding.tvMapSelectedSubtitle.text = "★ ${place.rating} • ${place.city}"
 
@@ -350,6 +461,17 @@ class MapFragment : Fragment() {
         }
         binding.cardMapSelectedTrip.setOnClickListener(openDetail)
         binding.btnMapSelectedView.setOnClickListener(openDetail)
+    }
+
+    private fun formatDuration(totalSeconds: Int): String {
+        val totalMinutes = (totalSeconds / 60).coerceAtLeast(1)
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return when {
+            hours > 0 && minutes > 0 -> "${hours}g ${minutes}p"
+            hours > 0 -> "${hours} giờ"
+            else -> "$minutes phút"
+        }
     }
 
     private fun dpToPx(dp: Int): Int {
@@ -362,7 +484,8 @@ class MapFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        pinEntries.clear()
+        markersByPlaceId.clear()
+        currentRoutePolyline = null
         _binding = null
     }
 }
