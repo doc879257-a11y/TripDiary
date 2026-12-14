@@ -104,4 +104,31 @@ class TripDetailViewModel(private val repository: TripRepository) : ViewModel() 
     suspend fun updateTrip(trip: TripEntity) = withContext(Dispatchers.IO) {
         repository.updateTrip(trip)
     }
+
+    fun searchGooglePlaces(
+        query: String,
+        onResult: (Result<List<PlaceEntity>>) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = repository.searchGooglePlaces(query)
+            withContext(Dispatchers.Main) {
+                onResult(result)
+            }
+        }
+    }
+
+    fun saveAndAddGoogleStop(
+        tripId: Int,
+        dayIndex: Int,
+        place: PlaceEntity,
+        onResult: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            repository.saveDiscoveredPlace(place)
+            val added = repository.addStopToTrip(tripId, dayIndex, place.id)
+            withContext(Dispatchers.Main) {
+                onResult(added)
+            }
+        }
+    }
 }

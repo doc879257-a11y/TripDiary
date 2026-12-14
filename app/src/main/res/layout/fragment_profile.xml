@@ -241,9 +241,9 @@
                 android:layout_marginVertical="14dp"
                 android:background="@color/line_border" />
 
-            <!-- Reset Data Button Row -->
+            <!-- Travel Memories Gallery Row -->
             <LinearLayout
-                android:id="@+id/btnResetData"
+                android:id="@+id/btnViewMemories"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:clickable="true"
@@ -254,15 +254,15 @@
                 <FrameLayout
                     android:layout_width="40dp"
                     android:layout_height="40dp"
-                    android:background="@drawable/bg_circle_tint">
+                    android:background="@drawable/bg_circle_coral_light">
 
                     <ImageView
                         android:layout_width="20dp"
                         android:layout_height="20dp"
                         android:layout_gravity="center"
-                        android:contentDescription="Đặt lại dữ liệu"
-                        android:src="@drawable/ic_refresh"
-                        app:tint="@color/sea_primary" />
+                        android:contentDescription="Kỷ niệm du lịch"
+                        android:src="@drawable/ic_camera"
+                        app:tint="@color/coral_orange" />
                 </FrameLayout>
 
                 <LinearLayout
@@ -275,15 +275,16 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Đặt lại dữ liệu mẫu"
+                        android:text="Kỷ niệm du lịch"
                         android:textColor="@color/ink_dark"
                         android:textSize="14sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/tvMemoriesCountSubtitle"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Khôi phục các chuyến đi mặc định"
+                        android:text="Xem lại ảnh kỷ niệm theo từng chuyến đi"
                         android:textColor="@color/muted_gray"
                         android:textSize="12sp" />
                 </LinearLayout>
@@ -291,8 +292,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Đặt lại"
-                    android:textColor="@color/coral_orange"
+                    android:text="Xem"
+                    android:textColor="@color/sea_primary"
                     android:textSize="13sp"
                     android:textStyle="bold" />
             </LinearLayout>

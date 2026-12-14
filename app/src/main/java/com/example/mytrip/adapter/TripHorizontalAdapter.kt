@@ -8,6 +8,7 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.example.mytrip.R
 import com.example.mytrip.databinding.ItemTripHorizontalBinding
 import com.example.mytrip.model.TripEntity
@@ -45,7 +46,15 @@ class TripHorizontalAdapter(
             val endVi = TripRepository.formatDateVi(endDate)
 
             with(binding) {
-                ivCover.setImageResource(trip.coverImageResId)
+                if (!trip.coverImageUrl.isNullOrBlank()) {
+                    ivCover.load(trip.coverImageUrl) {
+                        crossfade(true)
+                        placeholder(trip.coverImageResId)
+                        error(trip.coverImageResId)
+                    }
+                } else {
+                    ivCover.setImageResource(trip.coverImageResId)
+                }
                 bindTripStatusBadge(tvStatusBadge, TripRepository.getTripStatus(trip))
                 tvTripKind.text = "${trip.tripKind} • ${trip.companion}"
                 tvTripName.text = trip.name

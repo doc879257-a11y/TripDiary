@@ -129,6 +129,15 @@ class CreateTripActivity : AppCompatActivity() {
 
             viewModel.getTripById(editTripId).observe(this) { existing ->
                 if (existing != null && editingTrip == null) {
+                    if (TripRepository.getTripStatus(existing) == "Đã đi") {
+                        Toast.makeText(
+                            this,
+                            "Chuyến đi đã hoàn thành, không thể chỉnh sửa",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        finish()
+                        return@observe
+                    }
                     editingTrip = existing
                     selectedCoverResId = existing.coverImageResId
                     selectedStartDate = existing.startDate

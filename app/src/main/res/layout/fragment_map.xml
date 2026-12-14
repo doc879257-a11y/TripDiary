@@ -27,7 +27,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
-            android:text="Tuyến điểm dừng chân tại Đà Nẵng – Hội An"
+            android:text="OpenStreetMap • Chọn chuyến đi để xem đường đi giữa các điểm"
             android:textColor="@color/muted_gray"
             android:textSize="13sp" />
 
@@ -45,44 +45,42 @@
                 android:orientation="horizontal" />
         </HorizontalScrollView>
 
-        <!-- Map Container (Radius 26dp) with Dynamic Pins -->
+        <!-- Google Maps Container -->
         <FrameLayout
             android:id="@+id/mapCanvasContainer"
             android:layout_width="match_parent"
-            android:layout_height="370dp"
+            android:layout_height="400dp"
             android:layout_marginTop="16dp"
-            android:background="@drawable/bg_map_canvas"
-            android:padding="16dp">
+            android:background="@drawable/bg_card_rounded"
+            android:clipToOutline="true">
 
-            <!-- Dynamic Pins Overlay -->
-            <FrameLayout
-                android:id="@+id/pinOverlayContainer"
+            <!-- Real OpenStreetMap (OSMDroid) MapView - 100% Free -->
+            <org.osmdroid.views.MapView
+                android:id="@+id/osmMapView"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:layout_marginTop="28dp"
-                android:layout_marginBottom="28dp"
-                android:clipChildren="false"
-                android:clipToPadding="false" />
+                android:layout_height="match_parent" />
 
-            <!-- Compass badge top right -->
+            <!-- Compass / GPS badge top right -->
             <LinearLayout
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="top|end"
+                android:layout_margin="12dp"
                 android:background="@drawable/bg_chip_inactive"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingHorizontal="12dp"
+                android:paddingHorizontal="10dp"
                 android:paddingVertical="6dp">
 
                 <ImageView
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
-                    android:contentDescription="La bàn"
+                    android:layout_width="14dp"
+                    android:layout_height="14dp"
+                    android:contentDescription="Tọa độ GPS"
                     android:src="@drawable/ic_compass"
                     app:tint="@color/sea_primary" />
 
                 <TextView
+                    android:id="@+id/tvMapCoords"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
@@ -100,21 +98,22 @@
                 android:background="@drawable/bg_card_rounded"
                 android:paddingHorizontal="16dp"
                 android:paddingVertical="10dp"
-                android:text="Chưa có điểm ghim tọa độ cho chuyến đi này"
+                android:text="Chưa có điểm có tọa độ GPS cho chuyến đi này"
                 android:textColor="@color/muted_gray"
                 android:textSize="13sp"
                 android:visibility="gone" />
 
-            <!-- Distance / count legend bottom-left -->
+            <!-- Route distance / duration / count legend bottom-left -->
             <TextView
                 android:id="@+id/tvMapLegend"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_gravity="bottom|start"
+                android:layout_margin="12dp"
                 android:background="@drawable/bg_chip_inactive"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="6dp"
-                android:text="7 điểm trên bản đồ"
+                android:text="Đang tải bản đồ..."
                 android:textColor="@color/ink_dark"
                 android:textSize="12sp"
                 android:textStyle="bold" />

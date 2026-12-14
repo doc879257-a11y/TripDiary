@@ -1,8 +1,10 @@
 package com.example.mytrip
 
+import android.Manifest
 import android.app.Dialog
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,7 +37,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.AppCompatButton
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import coil.load
 import com.example.mytrip.adapter.ExpenseAdapter
 import com.example.mytrip.adapter.ExpenseRow
 import com.example.mytrip.adapter.PackingAdapter
@@ -49,6 +54,10 @@ import com.example.mytrip.model.TripEntity
 import com.example.mytrip.repository.TripRepository
 import com.example.mytrip.viewmodel.TripDetailViewModel
 import com.example.mytrip.viewmodel.TripDetailViewModelFactory
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.io.File
 import java.util.Locale
 
 class TripDetailActivity : AppCompatActivity() {
@@ -85,21 +94,37 @@ class TripDetailActivity : AppCompatActivity() {
     private var preservedChecklistScrollY: Int? = null
 
     private lateinit var packingCatChips: List<Pair<TextView, String>>
+    private var pendingCameraFile: File? = null
 
     private val pickImageLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             if (uri == null) return@registerForActivityResult
-            try {
-                contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {
-                // GetContent URIs may not always allow persistable permission
-            }
             val trip = currentTrip ?: return@registerForActivityResult
-            viewModel.addMemoryUri(trip.id, uri.toString())
-            Toast.makeText(this, "Đã thêm ảnh kỷ niệm", Toast.LENGTH_SHORT).show()
+            val savedUri = copyUriToMemoriesDir(uri) ?: uri.toString()
+            viewModel.addMemoryUri(trip.id, savedUri)
+            Toast.makeText(this, "Đã thêm ảnh kỷ niệm từ thư viện", Toast.LENGTH_SHORT).show()
+        }
+
+    private val takePictureLauncher =
+        registerForActivityResult(ActivityResultContracts.TakePicture()) { success: Boolean ->
+            val file = pendingCameraFile
+            pendingCameraFile = null
+            if (success && file != null && file.exists() && file.length() > 0L) {
+                val trip = currentTrip ?: return@registerForActivityResult
+                viewModel.addMemoryUri(trip.id, Uri.fromFile(file).toString())
+                Toast.makeText(this, "Đã lưu ảnh chụp vào kỷ niệm", Toast.LENGTH_SHORT).show()
+            } else {
+                file?.delete()
+            }
+        }
+
+    private val cameraPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted: Boolean ->
+            if (granted) {
+                launchCameraCapture()
+            } else {
+                Toast.makeText(this, "Cần cấp quyền Camera để chụp ảnh kỷ niệm", Toast.LENGTH_SHORT).show()
+            }
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -206,6 +231,10 @@ class TripDetailActivity : AppCompatActivity() {
 
         binding.btnEditTrip.setOnClickListener {
             val trip = currentTrip ?: return@setOnClickListener
+            if (!isTripEditable(trip)) {
+                Toast.makeText(this, "Chuyến đi đã hoàn thành, không thể chỉnh sửa", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
             val editIntent = Intent(this, CreateTripActivity::class.java).apply {
                 putExtra(TripRepository.EXTRA_TRIP_ID, trip.id)
             }
@@ -219,7 +248,12 @@ class TripDetailActivity : AppCompatActivity() {
 
         binding.btnAddPlace.setOnClickListener {
             val trip = currentTrip ?: return@setOnClickListener
-            showPickPlaceDialog(trip, 0)
+            if (!isTripEditable(trip)) {
+                Toast.makeText(this, "Chuyến đi đã hoàn thành, không thể thêm địa điểm", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val firstEditableDay = (0 until trip.days).firstOrNull { isDayEditable(trip, it) } ?: 0
+            showPickPlaceDialog(trip, firstEditableDay)
         }
 
         binding.btnAddExpense.setOnClickListener {
@@ -391,8 +425,29 @@ class TripDetailActivity : AppCompatActivity() {
         applyActiveTab(activeTabIndex)
     }
 
+    private fun isTripEditable(trip: TripEntity): Boolean {
+        return TripRepository.getTripStatus(trip) != "Đã đi"
+    }
+
+    private fun isDayEditable(trip: TripEntity, dayIndex: Int): Boolean {
+        val dayDate = TripRepository.addDays(trip.startDate, dayIndex)
+        return dayDate >= TripRepository.todayString()
+    }
+
     private fun renderHero(trip: TripEntity) {
-        binding.ivHeroCover.setImageResource(trip.coverImageResId)
+        if (!trip.coverImageUrl.isNullOrBlank()) {
+            binding.ivHeroCover.load(trip.coverImageUrl) {
+                crossfade(true)
+                placeholder(trip.coverImageResId)
+                error(trip.coverImageResId)
+            }
+        } else {
+            binding.ivHeroCover.setImageResource(trip.coverImageResId)
+        }
+        val editable = isTripEditable(trip)
+        binding.btnEditTrip.visibility = if (editable) View.VISIBLE else View.GONE
+        binding.btnAddPlace.visibility = if (editable) View.VISIBLE else View.GONE
+
         val status = TripRepository.getTripStatus(trip)
         binding.tvHeroBadge.text = "${trip.tripKind} • ${trip.companion} • $status"
         binding.tvTripDetailTitle.text = trip.name
@@ -462,18 +517,27 @@ class TripDetailActivity : AppCompatActivity() {
                 layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
             }
 
+            val dayEditable = isTripEditable(trip) && isDayEditable(trip, dayIndex)
             val btnAddDayPlace = TextView(this).apply {
-                text = "+ Thêm địa điểm"
-                setTextColor(seaDark)
+                if (dayEditable) {
+                    text = "+ Thêm địa điểm"
+                    setTextColor(seaDark)
+                    setBackgroundResource(R.drawable.bg_chip_active)
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        showPickPlaceDialog(trip, dayIndex)
+                    }
+                } else {
+                    text = "Đã qua"
+                    setTextColor(mutedGray)
+                    setBackgroundResource(R.drawable.bg_chip_inactive)
+                    isClickable = false
+                    isFocusable = false
+                }
                 textSize = 12f
                 setTypeface(typeface, Typeface.BOLD)
-                setBackgroundResource(R.drawable.bg_chip_active)
                 setPadding(12.dp(), 6.dp(), 12.dp(), 6.dp())
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    showPickPlaceDialog(trip, dayIndex)
-                }
             }
 
             headerRow.addView(dayBadge)
@@ -493,7 +557,7 @@ class TripDetailActivity : AppCompatActivity() {
             } else {
                 stops.forEachIndexed { stopIndex, placeId ->
                     val place = placesById[placeId]
-                    val stopRow = buildStopRow(trip, dayIndex, stopIndex, placeId, place, inkDark, mutedGray)
+                    val stopRow = buildStopRow(trip, dayIndex, stopIndex, placeId, place, inkDark, mutedGray, dayEditable)
                     dayCard.addView(stopRow)
                 }
             }
@@ -509,7 +573,8 @@ class TripDetailActivity : AppCompatActivity() {
         placeId: String,
         place: PlaceEntity?,
         inkDark: Int,
-        mutedGray: Int
+        mutedGray: Int,
+        canDelete: Boolean
     ): View {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -527,7 +592,16 @@ class TripDetailActivity : AppCompatActivity() {
         val ivThumb = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(52.dp(), 52.dp())
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setImageResource(place?.imageResId ?: R.drawable.img_danang)
+            val fallbackRes = place?.imageResId ?: R.drawable.img_danang
+            if (!place?.imageUrl.isNullOrBlank()) {
+                load(place?.imageUrl) {
+                    crossfade(true)
+                    placeholder(fallbackRes)
+                    error(fallbackRes)
+                }
+            } else {
+                setImageResource(fallbackRes)
+            }
             contentDescription = place?.name ?: placeId
             outlineProvider = roundedOutline(12.dp().toFloat())
             clipToOutline = true
@@ -585,18 +659,30 @@ class TripDetailActivity : AppCompatActivity() {
 
         row.addView(ivThumb)
         row.addView(textCol)
-        row.addView(btnDelete)
+        if (canDelete) {
+            row.addView(btnDelete)
+        }
         return row
     }
 
     private fun showPickPlaceDialog(trip: TripEntity, initialDayIndex: Int) {
+        if (!isTripEditable(trip)) {
+            Toast.makeText(this, "Chuyến đi đã hoàn thành, không thể thêm địa điểm", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val editableDays = (0 until trip.days).filter { isDayEditable(trip, it) }
+        if (editableDays.isEmpty()) {
+            Toast.makeText(this, "Các ngày trong lịch trình đều đã qua, không thể chỉnh sửa", Toast.LENGTH_SHORT).show()
+            return
+        }
+
         val dialogBinding = DialogPickPlaceBinding.inflate(layoutInflater)
         val dialog = AlertDialog.Builder(this)
             .setView(dialogBinding.root)
             .create()
         dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
 
-        var selectedDayIdx = initialDayIndex.coerceIn(0, (trip.days - 1).coerceAtLeast(0))
+        var selectedDayIdx = if (initialDayIndex in editableDays) initialDayIndex else editableDays.first()
 
         fun updateDayHeaderAndChips() {
             val dayDate = formatShortDate(TripRepository.addDays(trip.startDate, selectedDayIdx))
@@ -606,9 +692,10 @@ class TripDetailActivity : AppCompatActivity() {
             if (trip.days > 1) {
                 dialogBinding.scrollPickPlaceDays.visibility = View.VISIBLE
                 for (i in 0 until trip.days) {
+                    val isEditable = i in editableDays
                     val isSelected = i == selectedDayIdx
                     val chip = TextView(this).apply {
-                        text = "Ngày ${i + 1}"
+                        text = if (isEditable) "Ngày ${i + 1}" else "Ngày ${i + 1} (Đã qua)"
                         textSize = 12f
                         setTypeface(typeface, Typeface.BOLD)
                         setPadding(12.dp(), 6.dp(), 12.dp(), 6.dp())
@@ -616,9 +703,14 @@ class TripDetailActivity : AppCompatActivity() {
                         setTextColor(
                             ContextCompat.getColor(
                                 context,
-                                if (isSelected) R.color.sea_dark else R.color.ink_dark
+                                when {
+                                    isSelected -> R.color.sea_dark
+                                    isEditable -> R.color.ink_dark
+                                    else -> R.color.muted_gray
+                                }
                             )
                         )
+                        alpha = if (isEditable) 1.0f else 0.55f
                         isClickable = true
                         isFocusable = true
                         layoutParams = LinearLayout.LayoutParams(
@@ -628,6 +720,10 @@ class TripDetailActivity : AppCompatActivity() {
                             marginEnd = 8.dp()
                         }
                         setOnClickListener {
+                            if (!isEditable) {
+                                Toast.makeText(context, "Ngày ${i + 1} đã qua, không thể thêm địa điểm", Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
                             selectedDayIdx = i
                             updateDayHeaderAndChips()
                         }
@@ -642,11 +738,12 @@ class TripDetailActivity : AppCompatActivity() {
         val inkDark = ContextCompat.getColor(this, R.color.ink_dark)
         val mutedGray = ContextCompat.getColor(this, R.color.muted_gray)
         val seaDark = ContextCompat.getColor(this, R.color.sea_dark)
+        var googleResults: List<PlaceEntity> = emptyList()
 
         fun renderPlaces(query: String) {
             val allPlaces = latestPlaces
             val q = query.trim().lowercase(Locale.getDefault())
-            val filtered = if (q.isEmpty()) {
+            val filteredLocal = if (q.isEmpty()) {
                 allPlaces
             } else {
                 allPlaces.filter { place ->
@@ -656,10 +753,17 @@ class TripDetailActivity : AppCompatActivity() {
                 }
             }
 
-            dialogBinding.layoutPlaceResults.removeAllViews()
-            dialogBinding.tvEmptyPlaces.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+            // Gộp kết quả Google Places (nếu vừa tìm) lên trước và lọc trùng ID
+            val combined = buildList {
+                addAll(googleResults)
+                val googleIds = googleResults.map { it.id }.toSet()
+                addAll(filteredLocal.filter { it.id !in googleIds })
+            }
 
-            filtered.forEach { place ->
+            dialogBinding.layoutPlaceResults.removeAllViews()
+            dialogBinding.tvEmptyPlaces.visibility = if (combined.isEmpty()) View.VISIBLE else View.GONE
+
+            combined.forEach { place ->
                 val itemRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -678,7 +782,15 @@ class TripDetailActivity : AppCompatActivity() {
                 val iv = ImageView(this).apply {
                     layoutParams = LinearLayout.LayoutParams(48.dp(), 48.dp())
                     scaleType = ImageView.ScaleType.CENTER_CROP
-                    setImageResource(place.imageResId)
+                    if (!place.imageUrl.isNullOrBlank()) {
+                        load(place.imageUrl) {
+                            crossfade(true)
+                            placeholder(place.imageResId)
+                            error(place.imageResId)
+                        }
+                    } else {
+                        setImageResource(place.imageResId)
+                    }
                     contentDescription = place.name
                     outlineProvider = roundedOutline(10.dp().toFloat())
                     clipToOutline = true
@@ -693,7 +805,7 @@ class TripDetailActivity : AppCompatActivity() {
                 }
 
                 val tvName = TextView(this).apply {
-                    text = place.name
+                    text = if (place.isFromGoogle) "${place.name} (Online)" else place.name
                     setTextColor(inkDark)
                     textSize = 14f
                     setTypeface(typeface, Typeface.BOLD)
@@ -702,7 +814,9 @@ class TripDetailActivity : AppCompatActivity() {
                 }
 
                 val tvMeta = TextView(this).apply {
-                    text = "${place.city} • ${place.category} • ★ ${place.rating}"
+                    val locText = place.address?.takeIf { it.isNotBlank() && place.isFromGoogle }
+                        ?: "${place.city} • ${place.category}"
+                    text = "$locText • ★ ${place.rating}"
                     setTextColor(mutedGray)
                     textSize = 12f
                     maxLines = 1
@@ -726,25 +840,81 @@ class TripDetailActivity : AppCompatActivity() {
                 itemRow.addView(tvAction)
 
                 itemRow.setOnClickListener {
-                    viewModel.addStop(trip.id, selectedDayIdx, place.id) { added ->
-                        if (added) {
-                            dialog.dismiss()
-                            Toast.makeText(
-                                this,
-                                "Đã thêm ${place.name} vào Ngày ${selectedDayIdx + 1}",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        } else {
-                            Toast.makeText(
-                                this,
-                                "${place.name} đã có trong Ngày ${selectedDayIdx + 1}",
-                                Toast.LENGTH_SHORT
-                            ).show()
+                    if (place.isFromGoogle) {
+                        viewModel.saveAndAddGoogleStop(trip.id, selectedDayIdx, place) { added ->
+                            if (added) {
+                                dialog.dismiss()
+                                Toast.makeText(
+                                    this,
+                                    "Đã lưu & thêm ${place.name} vào Ngày ${selectedDayIdx + 1}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    this,
+                                    "${place.name} đã có trong Ngày ${selectedDayIdx + 1}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    } else {
+                        viewModel.addStop(trip.id, selectedDayIdx, place.id) { added ->
+                            if (added) {
+                                dialog.dismiss()
+                                Toast.makeText(
+                                    this,
+                                    "Đã thêm ${place.name} vào Ngày ${selectedDayIdx + 1}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    this,
+                                    "${place.name} đã có trong Ngày ${selectedDayIdx + 1}",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
                         }
                     }
                 }
 
                 dialogBinding.layoutPlaceResults.addView(itemRow)
+            }
+        }
+
+        var dialogLiveSearchJob: Job? = null
+
+        fun triggerGoogleSearch(hideKb: Boolean = true) {
+            val query = dialogBinding.etSearchPlace.text?.toString()?.trim().orEmpty()
+            if (query.isEmpty()) {
+                if (hideKb) {
+                    Toast.makeText(this, "Nhập tên địa điểm muốn tìm", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            if (hideKb) hideKeyboard(dialogBinding.etSearchPlace)
+            dialogBinding.layoutGoogleSearchStatus.visibility = View.VISIBLE
+            dialogBinding.pbGoogleSearch.visibility = View.VISIBLE
+            dialogBinding.tvGoogleSearchHint.text = "Đang tìm gợi ý cho \"$query\"..."
+            dialogBinding.btnSearchGoogle.isEnabled = false
+
+            viewModel.searchGooglePlaces(query) { result ->
+                if (!dialog.isShowing) return@searchGooglePlaces
+                if (dialogBinding.etSearchPlace.text?.toString()?.trim() != query) return@searchGooglePlaces
+                dialogBinding.pbGoogleSearch.visibility = View.GONE
+                dialogBinding.btnSearchGoogle.isEnabled = true
+                result.onSuccess { places ->
+                    googleResults = places
+                    dialogBinding.tvGoogleSearchHint.text = if (places.isEmpty()) {
+                        "Không tìm thấy địa điểm phù hợp với \"$query\"."
+                    } else {
+                        "Gợi ý ${places.size} địa điểm phù hợp (kèm ảnh thực & GPS)"
+                    }
+                    renderPlaces(query)
+                }.onFailure { err ->
+                    googleResults = emptyList()
+                    dialogBinding.tvGoogleSearchHint.text = err.message ?: "Không thể tìm kiếm trực tuyến, kiểm tra kết nối mạng"
+                    renderPlaces(query)
+                }
             }
         }
 
@@ -755,13 +925,38 @@ class TripDetailActivity : AppCompatActivity() {
             renderPlaces(dialogBinding.etSearchPlace.text?.toString().orEmpty())
         }
         dialog.setOnDismissListener {
+            dialogLiveSearchJob?.cancel()
             onPlacesUpdatedInDialog = null
+        }
+
+        dialogBinding.btnSearchGoogle.setOnClickListener {
+            triggerGoogleSearch(hideKb = true)
+        }
+
+        dialogBinding.etSearchPlace.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                triggerGoogleSearch(hideKb = true)
+                true
+            } else {
+                false
+            }
         }
 
         dialogBinding.etSearchPlace.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                renderPlaces(s?.toString().orEmpty())
+                val q = s?.toString().orEmpty()
+                dialogLiveSearchJob?.cancel()
+                if (q.isBlank()) {
+                    googleResults = emptyList()
+                    dialogBinding.layoutGoogleSearchStatus.visibility = View.GONE
+                } else if (q.trim().length >= 2) {
+                    dialogLiveSearchJob = lifecycleScope.launch {
+                        delay(450L)
+                        triggerGoogleSearch(hideKb = false)
+                    }
+                }
+                renderPlaces(q)
             }
             override fun afterTextChanged(s: Editable?) = Unit
         })
@@ -1174,7 +1369,7 @@ class TripDetailActivity : AppCompatActivity() {
     private fun showAddPhotoChooserDialog(trip: TripEntity) {
         val options = arrayOf(
             "Chọn từ thư viện máy",
-            "Chọn ảnh mẫu có sẵn"
+            "Chụp ảnh bằng Camera"
         )
         AlertDialog.Builder(this)
             .setTitle("Thêm ảnh kỷ niệm")
@@ -1182,34 +1377,52 @@ class TripDetailActivity : AppCompatActivity() {
                 if (which == 0) {
                     pickImageLauncher.launch("image/*")
                 } else {
-                    showSamplePhotoPickerDialog(trip)
+                    if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
+                        == PackageManager.PERMISSION_GRANTED
+                    ) {
+                        launchCameraCapture()
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
                 }
             }
             .setNegativeButton("Hủy", null)
             .show()
     }
 
-    private fun showSamplePhotoPickerDialog(trip: TripEntity) {
-        val samples = listOf(
-            "Đà Nẵng" to R.drawable.img_danang,
-            "Bà Nà Hills" to R.drawable.img_banahills,
-            "Biển Mỹ Khê" to R.drawable.img_mykhe,
-            "Phố cổ Hội An" to R.drawable.img_hoian,
-            "Vịnh Hạ Long" to R.drawable.img_halong,
-            "Phú Quốc" to R.drawable.img_phuquoc,
-            "Bán đảo Sơn Trà" to R.drawable.img_sontra
-        )
-        val labels = samples.map { it.first }.toTypedArray()
+    private fun launchCameraCapture() {
+        try {
+            val memoriesDir = File(filesDir, "memories").apply { if (!exists()) mkdirs() }
+            val photoFile = File(memoriesDir, "cam_${System.currentTimeMillis()}.jpg")
+            pendingCameraFile = photoFile
+            val photoUri = FileProvider.getUriForFile(
+                this,
+                "${packageName}.fileprovider",
+                photoFile
+            )
+            takePictureLauncher.launch(photoUri)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Không thể mở Camera trên thiết bị này", Toast.LENGTH_SHORT).show()
+        }
+    }
 
-        AlertDialog.Builder(this)
-            .setTitle("Chọn ảnh mẫu")
-            .setItems(labels) { _, which ->
-                val chosenRes = samples[which].second
-                viewModel.addMemoryPhoto(trip.id, chosenRes)
-                Toast.makeText(this, "Đã thêm ảnh ${samples[which].first}", Toast.LENGTH_SHORT).show()
+    private fun copyUriToMemoriesDir(sourceUri: Uri): String? {
+        return try {
+            val memoriesDir = File(filesDir, "memories").apply { if (!exists()) mkdirs() }
+            val destFile = File(memoriesDir, "gal_${System.currentTimeMillis()}.jpg")
+            contentResolver.openInputStream(sourceUri)?.use { input ->
+                destFile.outputStream().use { output ->
+                    input.copyTo(output)
+                }
             }
-            .setNegativeButton("Đóng", null)
-            .show()
+            if (destFile.exists() && destFile.length() > 0L) {
+                Uri.fromFile(destFile).toString()
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun showPhotoZoomDialog(resId: Int? = null, uriString: String? = null) {

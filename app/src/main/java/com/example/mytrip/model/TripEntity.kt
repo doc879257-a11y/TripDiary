@@ -30,6 +30,7 @@ data class TripEntity(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val name: String,
     val coverImageResId: Int,
+    val coverImageUrl: String? = null,
     val startDate: String, // yyyy-MM-dd
     val days: Int,
     val budget: Long,
@@ -40,5 +41,7 @@ data class TripEntity(
     val packingList: List<PackingItem> = emptyList(),
     val notes: List<TripNote> = emptyList(),
     val memories: List<Int> = emptyList(),
-    val customMemoryUris: List<String> = emptyList()
+    val customMemoryUris: List<String> = emptyList(),
+    val remoteId: Int? = null,
+    val isSynced: Boolean = false
 )

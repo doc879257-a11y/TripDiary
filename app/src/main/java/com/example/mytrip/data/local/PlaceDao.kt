@@ -22,11 +22,23 @@ interface PlaceDao {
     @Query("UPDATE places_table SET imageResId = :imageResId WHERE id = :placeId")
     suspend fun updateImageRes(placeId: String, imageResId: Int)
 
+    @Query("UPDATE places_table SET imageUrl = :imageUrl WHERE id = :placeId")
+    suspend fun updateImageUrl(placeId: String, imageUrl: String)
+
+    @Query("SELECT * FROM places_table")
+    suspend fun getAllPlacesOnce(): List<PlaceEntity>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAll(places: List<PlaceEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(places: List<PlaceEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPlace(place: PlaceEntity)
+
+    @Query("SELECT * FROM places_table WHERE id = :placeId LIMIT 1")
+    suspend fun getPlaceById(placeId: String): PlaceEntity?
 
     @Query("SELECT COUNT(*) FROM places_table")
     suspend fun countPlaces(): Int
