@@ -3,8 +3,11 @@
 /local.properties
 backend/node_modules/
 backend/.env
+backend/backend.log
+backend/backend_err.log
 .idea/
 *.docx
+BaoCaoCaNhan/
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -19,5 +22,8 @@ backend/.env
 local.properties
 backend/node_modules/
 backend/.env
+backend/backend.log
+backend/backend_err.log
 .idea/
 *.docx
+BaoCaoCaNhan/
