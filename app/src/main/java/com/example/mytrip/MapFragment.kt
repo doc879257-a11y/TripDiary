@@ -86,23 +86,20 @@ class MapFragment : Fragment() {
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOsmMapView() {
-        val cartoVoyagerSource = XYTileSource(
-            "CartoVoyager",
+        val osmStreetSource = XYTileSource(
+            "OsmDeStreet",
             0,
             19,
             256,
             ".png",
             arrayOf(
-                "https://a.basemaps.cartocdn.com/rastertiles/voyager/",
-                "https://b.basemaps.cartocdn.com/rastertiles/voyager/",
-                "https://c.basemaps.cartocdn.com/rastertiles/voyager/",
-                "https://d.basemaps.cartocdn.com/rastertiles/voyager/"
+                "https://tile.openstreetmap.de/"
             ),
-            "© OpenStreetMap contributors © CARTO"
+            "© OpenStreetMap contributors"
         )
 
         binding.osmMapView.apply {
-            setTileSource(cartoVoyagerSource)
+            setTileSource(osmStreetSource)
             setMultiTouchControls(true)
             controller.setZoom(11.5)
             controller.setCenter(GeoPoint(16.0544, 108.2022))
