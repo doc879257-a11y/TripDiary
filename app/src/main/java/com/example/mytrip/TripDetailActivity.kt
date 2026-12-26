@@ -644,6 +644,23 @@ class TripDetailActivity : AppCompatActivity() {
 
         textCol.addView(tvTitle)
         textCol.addView(tvSub)
+        val prefs = getSharedPreferences("visited_places", MODE_PRIVATE)
+        val email = TripRepository.getInstance(this).getUser().email
+        val key = "$email|${trip.id}|$dayIndex|$placeId"
+
+        val visitedCheck = android.widget.CheckBox(this).apply {
+            isChecked = prefs.getBoolean(key, false)
+            text = if (isChecked) "Đã ghé thăm" else "Chưa ghé thăm"
+            textSize = 12f
+            setTextColor(inkDark)
+
+            setOnCheckedChangeListener { _, checked ->
+                prefs.edit().putBoolean(key, checked).apply()
+                text = if (checked) "Đã ghé thăm" else "Chưa ghé thăm"
+            }
+        }
+
+        textCol.addView(visitedCheck)
 
         val btnDelete = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(32.dp(), 32.dp())
