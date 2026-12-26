@@ -20,6 +20,7 @@ class MainViewModel(private val repository: TripRepository) : ViewModel() {
     val allTrips: LiveData<List<TripEntity>> = repository.allTrips.asLiveData(Dispatchers.IO)
 
     val searchQuery = MutableLiveData("")
+    val tripSearchQuery = MutableLiveData("")
     val tripFilter = MutableLiveData("Tất cả")
     val favFilter = MutableLiveData("Tất cả")
     val mapTripFilterId = MutableLiveData<Int?>(null)
