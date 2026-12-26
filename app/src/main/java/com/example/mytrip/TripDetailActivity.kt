@@ -294,8 +294,14 @@ class TripDetailActivity : AppCompatActivity() {
         binding.btnSaveNote.setOnClickListener {
             val trip = currentTrip ?: return@setOnClickListener
             val noteContent = binding.etNewNote.text.toString().trim()
-            if (noteContent.isEmpty()) {
-                binding.etNewNote.error = "Vui lòng nhập nội dung nhật ký"
+
+            if (noteContent.length < 5 || noteContent.length > 500) {
+                binding.etNewNote.error = "Ghi chú phải từ 5 đến 500 ký tự"
+                binding.etNewNote.requestFocus()
+                return@setOnClickListener
+            }
+            if (trip.notes.any { it.content.equals(noteContent, ignoreCase = true) }) {
+                binding.etNewNote.error = "Ghi chú này đã tồn tại trong chuyến đi"
                 binding.etNewNote.requestFocus()
                 return@setOnClickListener
             }

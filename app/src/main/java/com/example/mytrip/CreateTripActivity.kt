@@ -293,7 +293,7 @@ class CreateTripActivity : AppCompatActivity() {
             // Use current calendar date as fallback
         }
 
-        DatePickerDialog(
+        val dialog =DatePickerDialog(
             this,
             { _, year, month, dayOfMonth ->
                 selectedStartDate = String.format(Locale.US, "%04d-%02d-%02d", year, month + 1, dayOfMonth)
@@ -302,10 +302,15 @@ class CreateTripActivity : AppCompatActivity() {
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
             cal.get(Calendar.DAY_OF_MONTH)
-        ).show()
+        )
+        if (editTripId == -1) {
+            dialog.datePicker.minDate = System.currentTimeMillis() - 1000
+        }
+        dialog.show()
     }
 
     private fun saveTrip() {
+        val validNameRegex = Regex("^[\\p{L}0-9\\s,–\\-]+$")
         val tripName = binding.etTripName.text.toString().trim()
         if (tripName.isEmpty()) {
             binding.etTripName.error = "Vui lòng nhập tên chuyến đi"
@@ -317,6 +322,17 @@ class CreateTripActivity : AppCompatActivity() {
         val existing = editingTrip
         if (editTripId != -1 && existing == null) {
             Toast.makeText(this, "Đang tải thông tin chuyến đi, vui lòng thử lại", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (tripName.length < 3 || tripName.length > 80 || !validNameRegex.matches(tripName)) {
+            binding.etTripName.error = "Tên chuyến đi/điểm đến từ 3–80 ký tự, không chứa ký tự đặc biệt"
+            binding.etTripName.requestFocus()
+            return
+        }
+
+// Kiểm tra ngày khởi hành không được ở quá khứ khi tạo mới
+        if (editTripId == -1 && selectedStartDate < TripRepository.todayString()) {
+            Toast.makeText(this, "Ngày khởi hành phải từ hôm nay trở đi", Toast.LENGTH_SHORT).show()
             return
         }
 
