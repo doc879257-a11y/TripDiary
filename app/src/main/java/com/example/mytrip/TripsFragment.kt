@@ -9,6 +9,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.activityViewModels
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -18,6 +19,8 @@ import com.example.mytrip.model.TripEntity
 import com.example.mytrip.repository.TripRepository
 import com.example.mytrip.viewmodel.MainViewModel
 import com.example.mytrip.viewmodel.MainViewModelFactory
+import java.text.Normalizer
+import java.util.Locale
 
 class TripsFragment : Fragment() {
 
@@ -71,6 +74,25 @@ class TripsFragment : Fragment() {
             startActivity(Intent(requireContext(), CreateTripActivity::class.java))
         }
 
+        val savedQuery = viewModel.tripSearchQuery.value.orEmpty()
+        if (binding.etSearchTrips.text.toString() != savedQuery) {
+            binding.etSearchTrips.setText(savedQuery)
+            binding.etSearchTrips.setSelection(savedQuery.length)
+        }
+        binding.btnClearTripSearch.visibility = if (savedQuery.isNotBlank()) View.VISIBLE else View.GONE
+
+        binding.etSearchTrips.doAfterTextChanged { editable ->
+            val query = editable?.toString().orEmpty()
+            binding.btnClearTripSearch.visibility = if (query.isNotBlank()) View.VISIBLE else View.GONE
+            if (viewModel.tripSearchQuery.value != query) {
+                viewModel.tripSearchQuery.value = query
+            }
+        }
+
+        binding.btnClearTripSearch.setOnClickListener {
+            binding.etSearchTrips.text?.clear()
+        }
+
         val filterMap = mapOf(
             binding.chipFilterAll to "Tất cả",
             binding.chipFilterUpcoming to "Sắp đi",
@@ -93,6 +115,9 @@ class TripsFragment : Fragment() {
         viewModel.tripFilter.observe(viewLifecycleOwner) {
             renderTrips()
         }
+        viewModel.tripSearchQuery.observe(viewLifecycleOwner) {
+            renderTrips()
+        }
     }
 
     private fun renderTrips() {
@@ -100,26 +125,66 @@ class TripsFragment : Fragment() {
         updateChipVisuals(selectedStatus)
 
         val allTrips = viewModel.allTrips.value ?: return
-        val upcomingCount = allTrips.count { TripRepository.getTripStatus(it) == "Sắp đi" }
-        val ongoingCount = allTrips.count { TripRepository.getTripStatus(it) == "Đang đi" }
-        val pastCount = allTrips.count { TripRepository.getTripStatus(it) == "Đã đi" }
+        val rawQuery = viewModel.tripSearchQuery.value.orEmpty().trim()
+        val normalizedQuery = normalizeForSearch(rawQuery)
 
-        binding.chipFilterAll.text = "Tất cả (${allTrips.size})"
+        val matchedByQuery = if (normalizedQuery.isEmpty()) {
+            allTrips
+        } else {
+            allTrips.filter { trip -> matchesTripQuery(trip, normalizedQuery) }
+        }
+        // 2. Đếm lại số lượng theo từng trạng thái dựa trên kết quả tìm được
+        val upcomingCount = matchedByQuery.count { TripRepository.getTripStatus(it) == "Sắp đi" }
+        val ongoingCount = matchedByQuery.count { TripRepository.getTripStatus(it) == "Đang đi" }
+        val pastCount = matchedByQuery.count { TripRepository.getTripStatus(it) == "Đã đi" }
+
+        binding.chipFilterAll.text = "Tất cả (${matchedByQuery.size})"
         binding.chipFilterUpcoming.text = "Sắp đi ($upcomingCount)"
         binding.chipFilterOngoing.text = "Đang đi ($ongoingCount)"
         binding.chipFilterPast.text = "Đã đi ($pastCount)"
 
+        // 3. Lọc tiếp theo chip trạng thái đang chọn
         val filtered = if (selectedStatus == "Tất cả") {
-            allTrips
+            matchedByQuery
         } else {
-            allTrips.filter { TripRepository.getTripStatus(it) == selectedStatus }
+            matchedByQuery.filter { TripRepository.getTripStatus(it) == selectedStatus }
         }
 
         tripAdapter.submitList(filtered)
 
+        // 4. Hiển thị trạng thái trống phù hợp
         val isEmpty = filtered.isEmpty()
         binding.rvTrips.visibility = if (isEmpty) View.GONE else View.VISIBLE
         binding.tvEmptyTrips.visibility = if (isEmpty) View.VISIBLE else View.GONE
+        if (isEmpty) {
+            binding.tvEmptyTrips.text = if (rawQuery.isNotEmpty()) {
+                "Không tìm thấy chuyến đi nào khớp với \"$rawQuery\"."
+            } else {
+                "Chưa có chuyến đi nào trong mục này.\nHãy bấm nút + để tạo hành trình mới!"
+            }
+        }
+    }
+
+    // Kiểm tra khớp từ khóa theo tên, loại hình, bạn đồng hành hoặc ngày bắt đầu
+    private fun matchesTripQuery(trip: TripEntity, normalizedQuery: String): Boolean {
+        val searchableText = listOf(
+            trip.name,
+            trip.tripKind,
+            trip.companion,
+            trip.startDate
+        ).joinToString(" ")
+        return normalizeForSearch(searchableText).contains(normalizedQuery)
+    }
+
+    // Bỏ dấu tiếng Việt và chuyển chữ thường để tìm "da nang" vẫn ra "Đà Nẵng"
+    private fun normalizeForSearch(input: String): String {
+        val decomposed = Normalizer.normalize(input, Normalizer.Form.NFD)
+        return decomposed
+            .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .replace('đ', 'd')
+            .replace('Đ', 'D')
+            .lowercase(Locale.getDefault())
+            .trim()
     }
 
     private fun updateChipVisuals(selectedStatus: String) {
